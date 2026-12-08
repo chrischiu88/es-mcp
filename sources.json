@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "updated": "2026-12-07",
+  "status": "example: replace the example family with entries verified against your own data",
+  "how_to_use": "Call list_indices(detail=true) to compare what an index really contains (observed_vendor/observed_product) with its name, and get_mapping to see real field names. Add verified entries to this file; vendor/product lists enable the content_mismatch check.",
+  "general_known_limitations": [
+    {
+      "text": "Some devices only log events that hit a rule (for example dropped traffic), so absence of a record does not prove the traffic never happened.",
+      "applies_to": "to be confirmed per family",
+      "source": "general guidance, not verified against data"
+    },
+    {
+      "text": "NAT-related fields do not mean the same thing on every device (pre-NAT vs post-NAT, source vs destination).",
+      "applies_to": "to be confirmed per family",
+      "source": "general guidance, not verified against data"
+    },
+    {
+      "text": "An index name does not guarantee its content: an index can hold collector statistics events instead of device logs. Check observed_vendor/observed_product and the document count.",
+      "applies_to": "all families",
+      "source": "general guidance"
+    },
+    {
+      "text": "Zero results mean 'no match in the searched indices, fields and window', not 'did not happen'. Check meta.partial, meta.indices and field names first.",
+      "applies_to": "all families",
+      "source": "es-mcp design"
+    }
+  ],
+  "families": [
+    {
+      "family": "example-firewall",
+      "index_patterns": [
+        "logstash-example-firewall-*"
+      ],
+      "description": "Example entry: firewall events in CEF. Replace with your own families.",
+      "vendor": [
+        "ExampleVendor"
+      ],
+      "product": [
+        "ExampleFirewall"
+      ],
+      "fields": {},
+      "limitations": [],
+      "status": "example",
+      "source": "placeholder; replace with a live aggregation on deviceVendor/deviceProduct from your own data"
+    }
+  ]
+}

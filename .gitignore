@@ -1,0 +1,7 @@
+.env
+certs/*
+!certs/README.txt
+__pycache__/
+.pytest_cache/
+.pytest-tmp/
+*.pyc

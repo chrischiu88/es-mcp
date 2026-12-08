@@ -1,0 +1,7 @@
+.env
+certs
+__pycache__
+tests
+.pytest_cache
+.pytest-tmp
+acceptance

@@ -1,0 +1,21 @@
+services:
+  es-mcp:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    # If the container cannot resolve your Elasticsearch host name, map it here (example values):
+    # extra_hosts:
+    #   - "es-host:203.0.113.10"
+    ports:
+      - "${MCP_BIND_IP:-127.0.0.1}:8000:8000"
+    volumes:
+      - ./certs:/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # CPU quotas are omitted on purpose: some hosts reject NanoCPUs. Add `cpus:` if yours supports it.
+    mem_limit: 512m
+    pids_limit: 100
