@@ -127,6 +127,44 @@ Log 一律視為不可信資料；MCP 的唯讀功能不保證 Client 不會受�
 - **具名呼叫者與速率限制**：`MCP_TOKEN` 對應呼叫者 `default`；`MCP_TOKENS=name:token,name2:token2` 新增具名呼叫者（名稱 `[a-z0-9_-]`，Token 需唯一、隨機、至少 32 字元）。每個呼叫者每分鐘最多 `ES_MCP_RATE_PER_MINUTE`（預設 60）次工具呼叫，超過回 `RATE_LIMITED` 與建議等待秒數。限流狀態在記憶體中，容器重啟會歸零。**注意**：所有共用同一個 `MCP_TOKEN` 的既有呼叫端（各 Agent）都算同一個呼叫者 `default`，共用每分鐘 60 次的額度；要分開計算就為各自設定 `MCP_TOKENS`，或調高 `ES_MCP_RATE_PER_MINUTE`。
 - **驗證失敗**：HTTP 401 的內容為 `{"error":"unauthorized","code":"MCP_AUTH_FAILED"}`，與工具錯誤的 `[UPSTREAM_AUTH]`（MCP 服務自己的 ES 憑證被拒，屬服務端設定問題）可以區分。
 
+## 查詢陷阱（2026-12-08 實測，唯讀）
+
+以下用 `example.com` 代稱實測的網站。標示「事實」＝本次實測或讀程式確認；「推論」＝由事實推出、未直接驗證；「未確認」＝不知道。
+
+**1. `requestUrl` 這類 keyword 欄位不能做子字串搜尋（事實，刻意設計）**
+- 禁止開頭萬用字元（`*abc`、`?abc`），所以無法搜「路徑含 `%2f`」這類子字串。這是對效能的保護（開頭萬用字元會掃整個詞典），**不要放寬**。
+- 可用「前綴＋中間萬用字元」：`requestUrl:https*example.com*`。萬用字元總數上限 5。
+
+**2. 含 `\:` 的萬用字元查詢可能回 0 筆，而且只回「No event matched」（事實；原因未確認）**
+同一批資料、同一時間窗，實測（Cloudflare 資料，`requestUrl` 是 keyword）：
+
+| query | 結果 |
+|---|---|
+| `requestUrl:https\://example.com/*` | 0 筆 |
+| `requestUrl:https\://*` | 0 筆 |
+| `requestUrl:https\:*` | 0 筆 |
+| `requestUrl:"https://example.com/*"`（引號內的 `*` 是字面字元） | 0 筆（符合文件） |
+| `requestUrl:https*example.com*` | 命中 1000 筆以上 |
+| `requestUrl:https*example.com/*` | 命中 1000 筆以上 |
+| `requestUrl:https*\://example.com*` | 命中 1000 筆以上 |
+| `requestUrl:http*s\://example.com*` | 命中 |
+| `requestUrl:https*\:*` | 命中 |
+| `requestUrl:https://example.com/*`（冒號未跳脫） | 回 `ES_BAD_REQUEST`（語法錯誤） |
+| `requestUrl:https*example.com\/*`（`\/`） | 回 `ES_BAD_REQUEST`（語法錯誤） |
+
+- 事實：`\:` 前面**沒有任何萬用字元**、後面又有萬用字元時，查詢回 0 筆且不報錯；只要 `\:` 之前出現過 `*`，就正常命中。
+- 事實：es-mcp 的 `check_kql` 只做字元檢查（長度、控制字元、括號深度、萬用字元數、開頭萬用字元），通過後把字串**原樣**放進 `{"kql": {"query": ...}}` 交給 Elasticsearch；語法錯誤訊息（`kql_parsing_exception`）也是 Elasticsearch 回的。
+- 事實：Elasticsearch 的 KQL 文件把 `\:` 列為合法跳脫（例如 `https\://example.com`），`/` 不是特殊字元，所以 `\/` 本來就不合法。
+- 推論：問題出在 Elasticsearch 的 KQL 對「前綴＋跳脫字元＋萬用字元」的處理，不是 es-mcp 改寫查詢。
+- **未確認**：為什麼會這樣、其他 Elasticsearch 版本是否相同。我沒有查 Elasticsearch 原始碼，也沒有在別的版本重現。
+
+**3. 規則：萬用字元查詢回 0 筆時，先對照再下結論（事實）**
+先用「已知存在」的值（例如單純的 `requestUrl:https*`，或已知的完整 URL）在同一索引、同一時間窗查一次；對照有結果、原查詢沒有，才表示查詢寫法有問題，不是沒發生。工具對 0 筆只會回「No event matched」，不會說明是寫法還是沒資料。
+
+**4. 要查 URL 內容（`%2f`、`%5c`、`/up/manage/` 等）的做法（事實＋建議）**
+- 目前：縮小時間窗與條件（例如先用 `filters` 限定 host、來源、動作），用 `paginate` 分頁取回 `requestUrl` 等必要欄位，在本機比對。每頁最多 100 筆，只適合範圍已縮小的情況。
+- 根本解法：匯入端（Logstash）把 URL 拆成 host、path（以及 query）欄位，之後就能用精確比對或前綴查詢。這要由負責匯入的人處理，不在 es-mcp 範圍。
+
 ## 測試
 
 附帶的 203 項測試使用假 ES，不需要真實叢集。實機驗收腳本見 `acceptance/live_check.py`：它用 MCP Token 經 HTTP 呼叫已部署的端點，ES Key 不需離開伺服器（使用方式在檔案開頭）。修改 `sources.json` 後 Dockerfile 會一併複製，需要重新建置映像。
